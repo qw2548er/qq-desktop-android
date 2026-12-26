@@ -5,7 +5,7 @@ APK 内置 Ubuntu 24.04 rootfs + proot + Xvfb + x11vnc + 网页查看器（noVNC
 并预装 **LiteLoaderQQNT 1.4.1 + 琉璃主题（qqnt-liuli-theme `liteloader` 分支 1.3.5）** 作为默认界面。
 QQ 登录、消息、好友关系全部走官方 Linux QQ 客户端自己的官方渠道（扫码 / 账密），没有任何第三方协议或破解登录。
 
-![APK 实机画面（横屏铺满，QQ 登录页）](docs/screenshot-apk.jpg)
+![APK 实机画面（横屏铺满，QQ 登录页；截图为旧版工具栏，最新版默认隐藏只留右下角「≡」悬浮球）](docs/screenshot-apk.jpg)
 
 ## 功能
 
