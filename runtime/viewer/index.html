@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>电脑端 QQ · 琉璃</title>
+<style>
+  html,body{margin:0;height:100%;background:#111;overflow:hidden;font-family:system-ui,sans-serif;}
+  #wrap{position:fixed;inset:0;touch-action:none;}
+  #screen{position:absolute;inset:0;outline:none;overflow:hidden;}
+  #status{position:fixed;left:8px;top:8px;color:#ddd;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:6px;font-size:13px;z-index:9;pointer-events:none;transition:opacity .4s;}
+  #bar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:none;gap:6px;z-index:10;}
+  #bar button,.hint button{background:rgba(20,20,20,.78);color:#eee;border:1px solid #555;border-radius:8px;padding:8px 12px;font-size:14px;}
+  #bar button:active{background:#444;}
+  #imebox{display:none;position:fixed;left:0;right:0;bottom:52px;z-index:11;background:rgba(25,25,25,.92);padding:8px;gap:6px;align-items:center;}
+  #ime{flex:1;min-height:38px;max-height:96px;font-size:16px;border-radius:8px;border:1px solid #666;background:#1d1d1d;color:#eee;padding:6px 8px;resize:none;}
+  #imebox button{background:#3a4a6a;color:#fff;border:0;border-radius:8px;padding:10px 12px;font-size:14px;}
+</style>
+</head>
+<body>
+<div id="wrap"><div id="screen" tabindex="0"></div></div>
+<div id="status">连接中…</div>
+<div id="imebox">
+  <textarea id="ime" rows="1" placeholder="输入文字，直接发到 QQ（中文先粘贴更稳）"></textarea>
+  <button id="pastebtn">粘贴</button>
+</div>
+<div id="bar">
+  <button id="kbd">键盘</button>
+  <button id="layout">分屏：左1|右2</button>
+  <button id="fit">适应</button>
+  <button id="full">全屏</button>
+</div>
+<script type="module">
+import RFB from './core/rfb.js';
+const status = document.getElementById('status');
+const bar = document.getElementById('bar');
+const imebox = document.getElementById('imebox');
+const ime = document.getElementById('ime');
+let rfb;
+let composing = false;
+const queue = [];
+let pumping = false;
+function pump() {
+  if (pumping || !queue.length || !rfb) return;
+  pumping = true;
+  const item = queue.shift();
+  try {
+    if (item.text !== undefined) {
+      for (const ch of item.text) {
+        let ks, code = null;
+        const cp = ch.codePointAt(0);
+        if (ch === '\n') { ks = 0xFF0D; code = 'Enter'; }
+        else if (cp <= 0x7f) { ks = cp; }
+        else { ks = 0x01000000 | cp; }
+        rfb.sendKey(ks, code, true);
+        rfb.sendKey(ks, code, false);
+      }
+    } else {
+      rfb.sendKey(item.ks, item.code || null, true);
+      rfb.sendKey(item.ks, item.code || null, false);
+    }
+  } catch (e) { console.warn(e); }
+  setTimeout(() => { pumping = false; pump(); }, 18);
+}
+function sendText(text) { if (!text) return; queue.push({ text }); pump(); }
+function sendKey(ks, code) { queue.push({ ks, code }); pump(); }
+function ctrlV() {
+  if (!rfb) return;
+  rfb.sendKey(0xFFE3, 'ControlLeft', true);
+  rfb.sendKey(0x76, 'KeyV', true);
+  rfb.sendKey(0x76, 'KeyV', false);
+  rfb.sendKey(0xFFE3, 'ControlLeft', false);
+}
+const params = new URLSearchParams(location.search);
+const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/websockify';
+function connect() {
+  try {
+    const container = document.getElementById('screen');
+    container.innerHTML = '';
+    rfb = new RFB(container, url, { wsProtocols: ['binary'] });
+    rfb.scaleViewport = params.get('scale') !== 'off';
+    rfb.clipViewport = true;
+    rfb.showDotCursor = true;
+    rfb.focusOnClick = true;
+    rfb.viewOnly = false;
+    rfb.addEventListener('connect', () => {
+      status.textContent = '已连接';
+      bar.style.display = 'flex';
+      setTimeout(() => { status.style.opacity = '0.35'; }, 2500);
+    });
+    rfb.addEventListener('disconnect', (e) => {
+      status.textContent = '已断开' + (e.detail.clean ? '' : '（连接失效）') + '，2 秒后重连…';
+      status.style.opacity = '1';
+      setTimeout(connect, 2000);
+    });
+    rfb.addEventListener('credentialsrequired', () => { rfb.sendCredentials({ password: '' }); });
+  } catch (err) { status.textContent = '初始化失败: ' + err; }
+}
+connect();
+document.getElementById('fit').onclick = () => { if (rfb) rfb.scaleViewport = !rfb.scaleViewport; };
+const layoutBtn = document.getElementById('layout');
+function tileLabel(m) { return '分屏：' + (m === 'left2' ? '左上下|右1' : '左1|右上下'); }
+function freshTile() {
+  fetch('/api/tile').then(r => r.json()).then(d => { if (d && d.mode) layoutBtn.textContent = tileLabel(d.mode); }).catch(() => {});
+}
+layoutBtn.onclick = () => {
+  fetch('/api/tile?mode=toggle').then(r => r.json()).then(d => { if (d && d.mode) layoutBtn.textContent = tileLabel(d.mode); }).catch(() => {});
+};
+setInterval(freshTile, 4000);
+freshTile();
+document.getElementById('full').onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.();
+};
+document.getElementById('kbd').onclick = () => {
+  const show = imebox.style.display !== 'flex';
+  imebox.style.display = show ? 'flex' : 'none';
+  if (show) setTimeout(() => ime.focus(), 50);
+};
+document.getElementById('pastebtn').onclick = () => {
+  if (!rfb) return;
+  const text = ime.value;
+  if (text) {
+    try { rfb.clipboardPasteFrom(text); } catch (e) { console.warn(e); }
+    setTimeout(ctrlV, 250);
+    ime.value = '';
+  } else {
+    ctrlV();
+  }
+};
+ime.addEventListener('compositionstart', () => { composing = true; });
+ime.addEventListener('compositionend', (e) => { composing = false; sendText(e.data); ime.value = ''; });
+ime.addEventListener('input', (e) => {
+  if (composing || e.isComposing) return;
+  const v = ime.value;
+  if (v) { sendText(v); ime.value = ''; }
+});
+ime.addEventListener('keydown', (e) => {
+  if (e.key === 'Backspace' && !ime.value) { e.preventDefault(); sendKey(0xFF08, 'Backspace'); }
+  else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendKey(0xFF0D, 'Enter'); }
+});
+window.addEventListener('contextmenu', e => e.preventDefault());
+</script>
+</body>
+</html>
