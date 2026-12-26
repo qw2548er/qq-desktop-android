@@ -12,7 +12,9 @@
   #bar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:none;gap:6px;z-index:10;}
   #bar button,.hint button{background:rgba(20,20,20,.78);color:#eee;border:1px solid #555;border-radius:8px;padding:8px 12px;font-size:14px;}
   #bar button:active{background:#444;}
-  #imebox{display:none;position:fixed;left:0;right:0;bottom:52px;z-index:11;background:rgba(25,25,25,.92);padding:8px;gap:6px;align-items:center;}
+  #handle{display:none;position:fixed;right:10px;bottom:10px;width:42px;height:42px;border-radius:50%;background:rgba(20,20,20,.5);color:#eee;border:1px solid rgba(255,255,255,.25);font-size:20px;line-height:1;align-items:center;justify-content:center;z-index:12;opacity:.4;padding:0;touch-action:none;}
+  #handle.on{opacity:.95;background:rgba(20,20,20,.85);}
+  #imebox{display:none;position:fixed;left:0;right:0;bottom:58px;z-index:11;background:rgba(25,25,25,.92);padding:8px;gap:6px;align-items:center;}
   #ime{flex:1;min-height:38px;max-height:96px;font-size:16px;border-radius:8px;border:1px solid #666;background:#1d1d1d;color:#eee;padding:6px 8px;resize:none;}
   #imebox button{background:#3a4a6a;color:#fff;border:0;border-radius:8px;padding:10px 12px;font-size:14px;}
 </style>
@@ -30,12 +32,48 @@
   <button id="fit">适应</button>
   <button id="full">全屏</button>
 </div>
+<button id="handle" title="显示/隐藏工具栏">≡</button>
 <script type="module">
 import RFB from './core/rfb.js';
 const status = document.getElementById('status');
 const bar = document.getElementById('bar');
+const handle = document.getElementById('handle');
 const imebox = document.getElementById('imebox');
 const ime = document.getElementById('ime');
+let hideTimer = null;
+function showBar(on) {
+  bar.style.display = on ? 'flex' : 'none';
+  handle.classList.toggle('on', on);
+  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+  if (on) hideTimer = setTimeout(function () { showBar(false); }, 6000);
+}
+let drag = null;
+handle.addEventListener('pointerdown', function (e) {
+  e.preventDefault(); e.stopPropagation();
+  try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+  const r = handle.getBoundingClientRect();
+  drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
+});
+handle.addEventListener('pointermove', function (e) {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.moved = true;
+  if (drag.moved) {
+    handle.style.right = 'auto'; handle.style.bottom = 'auto';
+    handle.style.left = Math.max(0, Math.min(window.innerWidth - 42, drag.left + dx)) + 'px';
+    handle.style.top = Math.max(0, Math.min(window.innerHeight - 42, drag.top + dy)) + 'px';
+  }
+});
+handle.addEventListener('pointerup', function (e) {
+  if (!drag) return;
+  const wasMoved = drag.moved; drag = null;
+  e.stopPropagation();
+  if (!wasMoved) showBar(bar.style.display !== 'flex');
+});
+handle.addEventListener('pointercancel', function () { drag = null; });
+window.addEventListener('pointerdown', function (e) {
+  if (bar.style.display === 'flex' && e.target !== handle && !bar.contains(e.target)) showBar(false);
+}, true);
 let rfb;
 let composing = false;
 const queue = [];
@@ -85,7 +123,8 @@ function connect() {
     rfb.viewOnly = false;
     rfb.addEventListener('connect', () => {
       status.textContent = '已连接';
-      bar.style.display = 'flex';
+      handle.style.display = 'flex';
+      showBar(false);
       setTimeout(() => { status.style.opacity = '0.35'; }, 2500);
     });
     rfb.addEventListener('disconnect', (e) => {
